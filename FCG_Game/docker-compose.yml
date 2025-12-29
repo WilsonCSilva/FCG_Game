@@ -1,0 +1,42 @@
+version: '3.8'
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: fcg-game-sqlserver
+    ports:
+      - "1401:1433"
+    environment:
+      - SA_PASSWORD=qwe123!@#A
+      - ACCEPT_EULA=Y
+      - MSSQL_PID=Express
+    volumes:
+      - sqlvolume:/var/opt/mssql
+    networks:
+      - fcg-network
+    restart: unless-stopped
+
+  fcg-api:
+    build: .
+    container_name: fcg-game-api
+    ports:
+      - "8081:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:80
+      - ConnectionStrings__Server=sqlserverfiapfcg.database.windows.net,1433;Database=FCG_Game;User Id=fiapfcgadmin;Password=qwe123!@#A;TrustServerCertificate=True
+    networks:
+      - fcg-network
+    depends_on:
+      - sqlserver
+    restart: unless-stopped
+
+networks:
+  fcg-network:
+    driver: bridgeB
+
+volumes:
+  sqlvolume:
+    driver: local
+  esdata:
+    driver: local

@@ -1,0 +1,97 @@
+trigger:
+  branches:
+    include:
+      - '*'
+
+variables:
+  buildConfiguration: 'Release'
+  buildPlatform: 'Any CPU'
+  solution: 'FCG_Game.slnx'
+  project: 'FCG_Game/FCG_Game.csproj'
+  dockerRegistryServiceConnection: '473734be-83a0-483f-a197-546ebd3afcf4'
+  imageRepository: 'fcggame'
+  containerRegistry: 'fiapfcgacr.azurecr.io'
+  dockerfilePath: '$(Build.SourcesDirectory)/FCG_Game/Dockerfile'
+  tag: '$(Build.BuildId)'
+  vmImageName: 'ubuntu-latest'
+
+stages:
+# ===============================
+# STAGE 1 CI - BUILD & TEST
+# ===============================
+- stage: Build
+  displayName: 'Build and Test .NET 9 App'
+  jobs:
+  - job: Build
+    pool:
+      vmImage: $(vmImageName)
+    steps:
+    - task: UseDotNet@2
+      displayName: 'Instalar .NET 9 SDK'
+      inputs:
+        packageType: 'sdk'
+        version: '9.0.x'
+        installationPath: $(Agent.ToolsDirectory)/dotnet
+
+    - task: NuGetToolInstaller@1
+      displayName: 'Instalar NuGet (Opcional, mas mantida)'
+  
+    - task: DotNetCoreCLI@2
+      displayName: 'Restaurar pacotes .NET'
+      inputs:
+        command: 'restore'
+        projects: '**/*.slnx'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Compilar projeto'
+      inputs:
+        command: 'build'
+        projects: '$(project)'
+        arguments: '--configuration $(buildConfiguration)'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Executar testes (se houver)'
+      inputs:
+        command: 'test'
+        projects: '**/*Tests.csproj'
+        arguments: '--configuration $(buildConfiguration)'
+      continueOnError: true
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Publicar artefato'
+      inputs:
+        command: 'publish'
+        publishWebProjects: false
+        projects: '$(project)'
+        arguments: '--configuration $(buildConfiguration) --output $(Build.ArtifactStagingDirectory)/publish'
+        zipAfterPublish: true
+
+    - publish: '$(Build.ArtifactStagingDirectory)/publish'
+      displayName: 'Publicar artefato para próxima stage'
+      artifact: drop
+
+# ===============================
+# STAGE 2 CD - DOCKER BUILD & PUSH
+# ===============================
+- stage: Docker
+  displayName: 'Build e Push Docker Image'
+  dependsOn: Build
+  condition: succeeded()
+  jobs:
+  - job: Docker
+    pool:
+      vmImage: $(vmImageName)
+    steps:
+    - download: current
+      artifact: drop
+
+    - task: Docker@2
+      displayName: 'Build e Push para o Azure Container Registry'
+      inputs:
+        command: buildAndPush
+        repository: $(imageRepository)
+        dockerfile: $(dockerfilePath)
+        containerRegistry: $(dockerRegistryServiceConnection)
+        tags: |
+          latest
+          $(tag)
